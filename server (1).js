@@ -41,21 +41,35 @@ button.main{background:#ffb000;color:#10261f}
 var $=function(i){return document.getElementById(i)};
 var ws,model,me,target,players=[],practice=false,playing=false,aim=false,last=0,score=0,loading;
 function say(t){$('msg').textContent=t}
+function stream(){
+ var old=$('cam').srcObject;if(old)old.getTracks().forEach(function(t){t.stop()});
+ return navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:640},height:{ideal:360},aspectRatio:{ideal:16/9},frameRate:{ideal:24,max:30}}})
+ .then(function(s){$('cam').srcObject=s;return $('cam').play()})}
+function full(){
+ var d=document.documentElement;
+ if(!d.requestFullscreen)return;
+ d.requestFullscreen().then(function(){return screen.orientation.lock('landscape')}).catch(function(){})}
+var turn;
+function turned(){clearTimeout(turn);turn=setTimeout(function(){if(loading&&$('cam').srcObject&&innerWidth>innerHeight)stream().catch(function(){})},600)}
+if(screen.orientation)screen.orientation.addEventListener('change',turned);else addEventListener('orientationchange',turned);
 function camera(){
- if(!loading)loading=navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:1280,height:720}})
- .then(function(s){$('cam').srcObject=s;return $('cam').play()})
+ if(!loading)loading=stream()
  .then(function(){say('ডিটেক্টর লোড হচ্ছে...');return cocoSsd.load({base:'lite_mobilenet_v2'})})
  .then(function(m){model=m;say('');detect()})
  .catch(function(e){loading=null;alert('ক্যামেরা বা ডিটেক্টর চালু হয়নি: '+e.message)});
  return loading}
+var shot=document.createElement('canvas'),seen=0;shot.width=shot.height=300;
 function detect(){
- var v=$('cam');
- model.detect(v,10,0.4).then(function(list){
-  var x=v.videoWidth/2,y=v.videoHeight/2;
-  aim=list.some(function(d){var b=d.bbox,p=d.class==='cell phone'?30:0;
-   return (d.class==='person'||d.class==='cell phone')&&x>b[0]-p&&x<b[0]+b[2]+p&&y>b[1]-p&&y<b[1]+b[3]+p});
+ var v=$('cam'),t0=Date.now();
+ var side=Math.min(v.videoWidth,v.videoHeight)*0.7;
+ if(!side)return setTimeout(detect,200);
+ shot.getContext('2d').drawImage(v,(v.videoWidth-side)/2,(v.videoHeight-side)/2,side,side,0,0,300,300);
+ model.detect(shot,6,0.25).then(function(list){
+  if(list.some(function(d){var b=d.bbox,p=d.class==='cell phone'?35:10;
+   return (d.class==='person'||d.class==='cell phone')&&150>b[0]-p&&150<b[0]+b[2]+p&&150>b[1]-p&&150<b[1]+b[3]+p}))seen=Date.now();
+  aim=Date.now()-seen<400;
   $('cross').className=aim?'on':'';
-  setTimeout(detect,100)}).catch(function(){setTimeout(detect,500)})}
+  setTimeout(detect,Math.max(60,(Date.now()-t0)*0.5))}).catch(function(){setTimeout(detect,500)})}
 function enter(){playing=true;$('menu').classList.add('hide');camera()}
 function draw(){
  if(practice){$('hp').textContent='হিট: '+score;$('targets').innerHTML='';return}
@@ -67,6 +81,7 @@ function draw(){
  foes.forEach(function(p){var b=document.createElement('button');b.textContent=p.name+' '+p.hp;
   if(p.id===target)b.className='sel';b.onclick=function(){target=p.id;draw()};$('targets').appendChild(b)})}
 $('join').onclick=function(){
+ full();
  var code=$('code').value.trim().toUpperCase();if(!code)return alert('রুম কোড লিখুন');
  camera();if(ws){ws.onclose=null;ws.close()}
  ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host);
@@ -83,7 +98,7 @@ $('join').onclick=function(){
   else{var mine=players.find(function(p){return p.id===me});if(mine&&mine.hp<=0)say('আপনি আউট')}
   draw()}};
 $('start').onclick=function(){ws.send('{"t":"start"}')};
-$('practice').onclick=function(){practice=true;score=0;enter();draw()};
+$('practice').onclick=function(){full();practice=true;score=0;enter();draw()};
 $('exit').onclick=function(){location.reload()};
 $('fire').onpointerdown=function(){
  if(!playing||!model||Date.now()-last<350)return;last=Date.now();
